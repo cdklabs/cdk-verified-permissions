@@ -14,7 +14,7 @@ const project = new CdklabsConstructLibrary({
   majorVersion: 0,
   stability: 'experimental',
   releaseToNpm: true,
-  jsiiVersion: '5.9',
+  jsiiVersion: '6.0',
   private: false,
   enablePRAutoMerge: true,
   repositoryUrl: 'https://github.com/cdklabs/cdk-verified-permissions.git',
