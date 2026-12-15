@@ -146,6 +146,51 @@ export function buildSchema(
   };
 }
 
+export const UNSPECIFIED_SCOPE = 'Unspecified';
+
+export type ScopeConstraint = cedar.PrincipalConstraint | cedar.ActionConstraint | cedar.ResourceConstraint;
+
+function stringifyEntityUid(entityUid: cedar.EntityUidJson): string {
+  const typeAndId = '__entity' in entityUid ? entityUid.__entity : entityUid;
+  return `${typeAndId.type}::"${typeAndId.id}"`;
+}
+
+function stringifyEntityOrSlot(constraint: { entity: cedar.EntityUidJson } | { slot: string }): string {
+  return 'entity' in constraint ? stringifyEntityUid(constraint.entity) : constraint.slot;
+}
+
+/**
+ * Converts a policy scope constraint (principal, action or resource) into a stable string key.
+ *
+ * The key identifies the entity that Verified Permissions tracks the policy against.
+ * Verified Permissions keeps per-entity policy totals and one shared total for policies
+ * that don't name a specific entity ("unspecified"). Type-only scopes (`resource is T`)
+ * name no entity, so they map to the unspecified key, while `is T in E` maps to `E`.
+ * See https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/policy-size-per-resource.html
+ *
+ * @param constraint The scope constraint as returned by cedar-wasm `policyToJson`
+ * @returns a string key such as `Unspecified`, `Ns::Type::"id"`, `?resource` or `[A::"a", A::"b"]`
+ */
+export function stringifyScopeConstraint(constraint: ScopeConstraint): string {
+  switch (constraint.op) {
+    case 'All':
+      return UNSPECIFIED_SCOPE;
+    case '==':
+      return stringifyEntityOrSlot(constraint);
+    case 'in':
+      if ('entities' in constraint) {
+        return `[${constraint.entities.map(stringifyEntityUid).sort().join(', ')}]`;
+      }
+      return stringifyEntityOrSlot(constraint);
+    case 'is':
+      return constraint.in ? stringifyEntityOrSlot(constraint.in) : UNSPECIFIED_SCOPE;
+    default: {
+      const unsupported: never = constraint;
+      throw new Error(`Unsupported scope constraint ${JSON.stringify(unsupported)}`);
+    }
+  }
+}
+
 export interface PolicyPropsFromFile {
   principal: string;
   action: string;
@@ -185,22 +230,10 @@ export function getPolicyPropsFromFile(
     const cdkId = annotations[POLICY_ID_ANNOTATION.substring(1)] || defaultPolicyId;
     const description = annotations[POLICY_DESCRIPTION_ANNOTATION.substring(1)] || defaultDescription || `${relativePath} - Created by CDK`;
 
-    const stringifyEntity = (constraint: cedar.PrincipalConstraint | cedar.ActionConstraint | cedar.ResourceConstraint): string => {
-      if (constraint.op === 'All') {
-        return 'Unspecified';
-      }
-      if (!('entity' in constraint)) {
-        throw new Error(`Invalid constraint in policy ${policyContents} in file ${filePath}`);
-      }
-      const entityUid: cedar.EntityUidJson = constraint.entity;
-      const typeAndId = '__entity' in entityUid ? entityUid.__entity : entityUid;
-      return `${typeAndId.type}::"${typeAndId.id}"`;
-    };
-
     return {
-      principal: stringifyEntity(policyJson.principal),
-      action: stringifyEntity(policyJson.action),
-      resource: stringifyEntity(policyJson.resource),
+      principal: stringifyScopeConstraint(policyJson.principal),
+      action: stringifyScopeConstraint(policyJson.action),
+      resource: stringifyScopeConstraint(policyJson.resource),
       cdkId,
       policyProps: {
         definition: {

@@ -797,6 +797,26 @@ permit (
     expect(policies[0].definition.static?.statement).toEqual(statementInFile);
   });
 
+  test('Creating a policy from a file using the is operator', () => {
+    // GIVEN
+    const stack = new Stack();
+    const policyStore = new PolicyStore(stack, 'PolicyStore', {
+      validationSettings: {
+        mode: ValidationSettingsMode.OFF,
+      },
+    });
+    const policyPath = path.join(__dirname, 'test-policies', 'is-operator', 'is_resource.cedar');
+    const statementInFile = fs.readFileSync(policyPath).toString().trim();
+
+    // WHEN
+    const policies = Policy.fromFile(stack, 'IsPolicy', { path: policyPath, policyStore });
+
+    // THEN
+    expect(policies.length).toBe(1);
+    expect(policies[0].definition.static?.statement).toEqual(statementInFile);
+    Template.fromStack(stack).resourceCountIs('AWS::VerifiedPermissions::Policy', 1);
+  });
+
   test('Importing multiple policies from a file with same id should not succeed. Two policies with annotations in file', () => {
     const stack = new Stack();
     const policyStore = new PolicyStore(stack, 'PolicyStore', {
